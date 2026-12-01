@@ -1,0 +1,8 @@
+# нормализация переводов строк: скрипты под Linux должны остаться LF
+* text=auto
+*.md text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.json text eol=lf
+assets/init.d-* text eol=lf
+assets/hotplug-* text eol=lf
