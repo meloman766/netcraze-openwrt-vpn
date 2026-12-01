@@ -1,61 +1,74 @@
 # netcraze-openwrt-vpn
 
-Скилл для AI-агента (Claude Code / DeepSeek Harness / любой Agent-Skills-совместимый хост):
-**прошить Netcraze NC-1012 (Keenetic KN-1012) в OpenWrt и поднять VLESS+Reality+XHTTP
-так, чтобы в туннель уходил только Wi-Fi, а российский трафик шёл напрямую.**
+An agent skill (Claude Code / DeepSeek Harness / any Agent-Skills-compatible host) for
+**flashing a Netcraze NC-1012 (Keenetic KN-1012) to OpenWrt and running
+VLESS+Reality+XHTTP so that only Wi-Fi clients are proxied, wired LAN stays direct, and
+Russian traffic bypasses the tunnel.**
 
-Написано по итогам реальной настройки: с граблями, потерями интернета у владельца
-и найденными на практике решениями. Всё проверено на живой железке.
+Written from a real deployment, including the mistakes: a production network was taken
+down twice while learning some of these lessons. Everything here was verified on hardware.
 
-## Что внутри
+## Contents
 
 ```
-SKILL.md                     — точка входа, железные правила, топ-7 грабель
-references/01-snapshot.md    — как снять конфиг старого роутера, не сломав сеть
-references/02-flashing.md    — TFTP-recovery + ловушки Windows
-references/03-openwrt-base.md— apk, LuCI, сеть, DHCP, Wi-Fi, пробросы
-references/04-xray-tproxy.md — конфиг xray, nftables, policy routing, автозапуск
-references/05-routing-dns.md — сплит РФ/мир, геоданные, почему DNS нельзя в туннель
-references/06-troubleshooting.md — симптом → причина → действие
-assets/                      — рабочие конфиги и скрипты
+SKILL.md                      entry point: hard rules, top pitfalls, stage map
+references/01-snapshot.md     capture the old router's config without breaking anything
+references/02-flashing.md     TFTP recovery + the Windows traps
+references/03-openwrt-base.md apk, LuCI, network, DHCP, Wi-Fi, port forwards
+references/04-xray-tproxy.md  xray config, nftables, policy routing, autostart
+references/05-routing-dns.md  RU/world split, geodata, why DNS must not go through the tunnel
+references/06-troubleshooting.md  symptom → cause → action
+assets/                       working configs and scripts
 ```
 
-## Главные выводы, ради которых это существует
+## The findings worth reading
 
-1. **Windows не умеет DHCP + второй IP.** Добавление адреса рядом («ничего не сломается»)
-   переводит интерфейс в статику и выбрасывает шлюз. Сеть владельца падает.
-2. **Пока линк не поднят, адрес `Tentative`** и сокет по нему не открывается — TFTP
-   слушать на `0.0.0.0`.
-3. **Пакетные `geoip.dat`/`geosite.dat` в OpenWrt бывают битыми.** Симптом: всё уходит
-   в туннель, либо `xray` не стартует на `geosite:ru`.
-4. **DNS нельзя гонять в туннель по UDP** (XUDP поверх XHTTP): 4–12 секунд на домен.
-   Отсюда «сайты по IP летают, по имени висят» и «после ребута всё сломалось».
-5. **`iifname` на бридже — это `br-lan`, а не `lan1`.** Чтобы разделить «провод/вайфай»,
-   нужен отдельный bridge и подсеть: `br_netfilter` в этих сборках нет.
-6. **Не трогать сеть клиента и не ребутать роутер без явного разрешения.** Самый
-   ценный пункт.
+1. **Windows cannot have DHCP plus a second IP.** Adding an address "next to it, nothing
+   breaks" flips the interface to static and drops the gateway — the owner's network dies.
+2. **While the link is down, the address stays `Tentative`** and a socket cannot bind to
+   it. The TFTP server must listen on `0.0.0.0`.
+3. **The `geoip.dat` / `geosite.dat` shipped in OpenWrt packages are often truncated.**
+   Result: either everything silently goes through the tunnel, or xray refuses to start on
+   `geosite:ru`.
+4. **Never route client DNS through the tunnel over UDP.** XUDP over XHTTP costs 4–12
+   seconds per new name: "fast by IP, hanging by name", and it appears right after a
+   reboot when the DNS cache is empty.
+5. **`iifname` on a bridge is `br-lan`, not `lan1`.** Separating wired from Wi-Fi requires
+   a dedicated bridge and subnet — these builds have no `br_netfilter`.
+6. **Do not touch the customer's network adapters or reboot their router without explicit
+   permission.** The most expensive lesson of the session.
 
-## Установка
+## Install
 
 ```sh
-git clone <repo> ~/.dsh/skills/netcraze-openwrt-vpn
+git clone https://github.com/meloman766/netcraze-openwrt-vpn ~/.dsh/skills/netcraze-openwrt-vpn
 ```
 
-Или скопировать папку в `~/.dsh/skills/` (Claude Code: `~/.claude/skills/`).
-Хост подхватит скилл по `name` и `description` из заголовка `SKILL.md`.
+Or copy the directory into `~/.dsh/skills/` (Claude Code: `~/.claude/skills/`). The host
+picks the skill up from `name` and `description` in the `SKILL.md` front matter.
 
-## Требования к окружению
+## Requirements
 
-- Роутер NC-1012 / KN-1012, OpenWrt snapshot (mediatek/filogic)
-- xray-core 26.x, сервер 3x-ui с инбаундом VLESS+Reality (+XHTTP при необходимости)
-- ПК на Windows для прошивки через TFTP
+- Netcraze NC-1012 / Keenetic KN-1012, OpenWrt snapshot (mediatek/filogic)
+- xray-core 26.x, a 3x-ui server with a VLESS+Reality inbound (XHTTP optional)
+- A Windows PC for the TFTP flashing step
 
-## Чего здесь нет
+## Tested on
 
-- Гарантий: прошивка snapshot может сломаться на обновлении. Стабильных релизов под
-  NC-1012 нет.
-- Поддержки PPPoE/VLAN/IPTV «из коробки» — только принципы, как перенести.
+| | |
+|---|---|
+| Router | Netcraze Giga NC-1012 (MT7981B, 512 MiB) |
+| OpenWrt | SNAPSHOT r38668-83fbea0d3a, target mediatek/filogic |
+| xray-core | 26.11.9 (apk package) |
+| Server | 3x-ui, VLESS + Reality + XHTTP, `mode: auto` |
 
-## Лицензия
+## Limitations
 
-MIT.
+- Snapshot firmware: no stable release exists for this board; a careless `sysupgrade` can
+  break the install. The vendor bootloader stays intact and TFTP recovery remains the way
+  back.
+- No ready-made PPPoE/VLAN/IPTV recipes — only the principles for migrating them.
+
+## License
+
+MIT

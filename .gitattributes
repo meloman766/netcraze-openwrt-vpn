@@ -1,4 +1,4 @@
-# нормализация переводов строк: скрипты под Linux должны остаться LF
+# keep shell scripts LF on every platform
 * text=auto
 *.md text eol=lf
 *.sh text eol=lf

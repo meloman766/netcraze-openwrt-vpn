@@ -1,5 +1,5 @@
 #!/bin/sh /etc/rc.common
-# procd-обёртка над готовым конфигом xray (пакетный /etc/config/xray не используется)
+# procd wrapper over a hand-written xray config (the packaged /etc/config/xray is unused)
 USE_PROCD=1
 START=90
 STOP=10

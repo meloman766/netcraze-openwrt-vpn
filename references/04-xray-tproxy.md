@@ -1,8 +1,8 @@
-# 4. xray + прозрачный прокси (tproxy)
+# 4. xray + transparent proxy (tproxy)
 
-## Конфиг
+## Config
 
-Полный рабочий: `assets/xray-config.json`. Ключевые места:
+Working example: `assets/xray-config.json`. Key parts:
 
 ```json
 "inbounds": [
@@ -24,13 +24,12 @@
 ]
 ```
 
-Соответствие параметрам `vless://` ссылки: `pbk` → `publicKey`, `sid` → `shortId`,
-`spx` (url-encoded) → `spiderX`, `fp` → `fingerprint`, `path`/`host`/`mode` → `xhttpSettings`.
+Mapping from a `vless://` link: `pbk` → `publicKey`, `sid` → `shortId`, `spx`
+(URL-encoded) → `spiderX`, `fp` → `fingerprint`, `path`/`host`/`mode` → `xhttpSettings`.
 
-`"routeOnly": true` в sniffing — чтобы домен использовался только для выбора правила,
-но соединение шло на исходный IP.
+`"routeOnly": true` makes sniffing affect rule matching only, not the destination.
 
-Валидация перед запуском:
+Validate before starting:
 
 ```sh
 xray run -test -c /etc/xray/config.json
@@ -38,9 +37,8 @@ xray run -test -c /etc/xray/config.json
 
 ## nftables
 
-В этой сборке `nft -f файл` с объявлением `table inet ... { }` падает
-(`No such file or directory; did you mean table 'fw4'`). Работает только
-пошаговое создание:
+On these builds `nft -f file` with a `table inet ... { }` declaration fails
+(`No such file or directory; did you mean table 'fw4'`). Only step-by-step creation works:
 
 ```sh
 nft add table inet xray_tproxy
@@ -61,13 +59,14 @@ ip rule add fwmark 0x1 lookup 100
 ip route add local 0.0.0.0/0 dev lo table 100
 ```
 
-## Как выбрать, что проксировать
+## How to choose what gets proxied
 
-**Главная грабли.** Клиент шлёт пакеты на MAC роутера, поэтому в `inet prerouting`
-для проводного клиента `iifname` = `br-lan`, а не `lan1`. Различить «вайфай vs провод»
-по порту нельзя: `br_netfilter` в этой сборке нет, `bridge-nf-call-iptables` не включить.
+**The main trap.** Clients send packets to the router's MAC, so in `inet prerouting` a
+wired client appears as `iifname br-lan`, not `lan1`. You cannot separate "wired vs
+Wi-Fi" by physical port: this build has no `br_netfilter`, and
+`bridge-nf-call-iptables` cannot be enabled.
 
-Рабочее решение — **отдельный bridge и подсеть для Wi-Fi**:
+The working answer is **a dedicated bridge and subnet for Wi-Fi**:
 
 ```sh
 uci set network.br_wifi=device
@@ -84,31 +83,31 @@ uci set wireless.default_radio1.network='wifi'
 uci add_list firewall.@zone[0].network='wifi'
 ```
 
-После этого правило `iifname @wlan` с элементом `br-wifi` — однозначное.
-Цена: Wi-Fi-устройства переезжают в другую подсеть (DHCP всё раздаст сам).
+Now `iifname @wlan` with the single element `br-wifi` is unambiguous. Cost: Wi-Fi
+devices move to another subnet (DHCP handles it).
 
-## Автозапуск
+## Autostart
 
-`assets/init.d-tproxy` — создаёт таблицу, правило policy routing и добавляет `br-wifi`
-с ретраем (интерфейс появляется не сразу). Запускать после сети:
+`assets/init.d-tproxy` creates the table, the policy route and adds `br-wifi` with a
+retry loop (the interface appears late). Enable it after networking:
 
 ```sh
 chmod +x /etc/init.d/tproxy
 /etc/init.d/tproxy enable
 ```
 
-`assets/hotplug-99-tproxy-wifi` — возвращает `br-wifi` в набор, если интерфейс
-пересоздали (wifi reload и т.п.).
+`assets/hotplug-99-tproxy-wifi` re-adds `br-wifi` when the interface is recreated
+(`wifi reload` and friends).
 
-xray: `assets/init.d-xray-custom` — procd-обёртка над `/etc/xray/config.json`,
-`START=90` (tproxy стартует на 95, строго после).
+xray: `assets/init.d-xray-custom` is a procd wrapper around `/etc/xray/config.json` with
+`START=90` (tproxy starts at 95, strictly after).
 
-## Проверка без клиента
+## Testing without a client
 
-Добавить временный SOCKS-инбаунд на `127.0.0.1:1080` и гонять через него curl —
-так видно и работу туннеля, и решения маршрутизации по логам. После отладки
-закрыть на localhost (открытый SOCKS в LAN = прокси без пароля для всей квартиры).
+Add a temporary SOCKS inbound on `127.0.0.1:1080` and drive curl through it — that
+exercises the tunnel and exposes routing decisions in the log. Bind it to localhost after
+debugging: an open SOCKS port on the LAN is an unauthenticated proxy for the whole flat.
 
-Проверка самого tproxy до подключения клиентов: временно добавить в набор интерфейс
-проводной подсети (`nft add element ... { "br-lan" }`), проверить с ПК, что внешний IP
-сменился на серверный, и сразу убрать.
+To validate tproxy itself before any Wi-Fi client is attached, temporarily add the wired
+bridge to the set (`nft add element ... { "br-lan" }`), confirm from the PC that the
+external IP becomes the server's, then remove it immediately.

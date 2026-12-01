@@ -1,62 +1,62 @@
-# 1. Слепок со старого роутера (до того, как его выключат)
+# 1. Snapshot the old router (before it gets unplugged)
 
-Пока старый роутер в сети — снять всё, что придётся воспроизводить. Иначе после
-замены выяснится, что «интернет был по PPPoE», «порты проброшены на .229» и «Wi-Fi
-назывался иначе», а спросить уже некого.
+While the old router is still online, capture everything that will have to be
+reproduced. Otherwise, after the swap you discover the WAN was PPPoE, five ports were
+forwarded to `.229`, and the Wi-Fi had a different name — and nobody remembers the details.
 
-## Что именно записать
+## What to record
 
-| Параметр | Зачем |
+| Item | Why |
 |---|---|
-| Тип подключения (DHCP / PPPoE / static) + креды | без этого не поднимется WAN |
-| **WAN MAC** | если провайдер привязывает по MAC — клонировать на новом |
-| Публичный IP vs WAN IP | совпадают → CGNAT нет, пробросы работают |
-| LAN-подсеть, DHCP-пул, статические резервации | чтобы не переезжать на новые адреса |
-| Wi-Fi: SSID, пароль, страна, каналы | устройства подключатся сами |
-| Пробросы портов (proto/ext/int) | иначе серверы/торренты умрут |
-| VLAN/IPTV, SIP, IPTV-порт | на OpenWrt придётся воспроизводить вручную |
-| IPv6, UPnP, DMZ, NTP, TZ, remote access | мелочи, которые замечают позже всех |
+| WAN type (DHCP / PPPoE / static) and credentials | without it the WAN will not come up |
+| **WAN MAC** | clone it on the new router if the ISP binds by MAC |
+| Public IP vs WAN IP | equal → no CGNAT, port forwards work |
+| LAN subnet, DHCP pool, static leases | avoids re-IP-ing every device |
+| Wi-Fi SSID, passphrase, country, channels | devices reconnect on their own |
+| Port forwards (proto/ext/int) | otherwise servers and torrents die |
+| VLAN/IPTV, SIP, STB port | has to be rebuilt manually on OpenWrt |
+| IPv6, UPnP, DMZ, NTP, TZ, remote access | small things noticed last |
 
-## Как снять, если веб-морда самодельная (пример: SNR-CPE / Wive-NG)
+## If the web UI is a custom one (example: SNR-CPE / Wive-NG)
 
-Формы авторизации обычно простые: `POST /goform/auth` с `username`/`password`,
-дальше — cookie-сессия. Меню отдаётся деревом, полный конфиг лежит в NVRAM:
+Auth forms are usually plain: `POST /goform/auth` with `username`/`password`, then a
+session cookie. The menu is a tree, and the full config lives in NVRAM:
 
 ```powershell
 $s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 Invoke-WebRequest "http://192.168.1.1/goform/auth" -Method Post `
   -Body @{username='admin';password='***';'submit-url'='/'} -UseBasicParsing -WebSession $s
 
-# все переменные конфига одной страницей
+# every config variable on one page
 (Invoke-WebRequest "http://192.168.1.1/js/nvram.js" -UseBasicParsing -WebSession $s).Content
 
-# и полный бэкап настроек одним файлом
+# and a full settings dump in a single file
 Invoke-WebRequest "http://192.168.1.1/goform/getDeviceConfig" -OutFile cfg.bin `
   -UseBasicParsing -WebSession $s
 ```
 
-Конфиг-бэкап такого класса — обычный текст `key=value`, его удобно грепать:
+Such a dump is usually plain `key=value` text, easy to grep:
 `grep -iE 'forward|route|vlan|ssid|dhcp' cfg.txt`.
 
-## Проверка CGNAT (делать всегда)
+## CGNAT check (always)
 
-Сравнить WAN-IP из статуса роутера с внешним IP с ПК:
+Compare the router's WAN IP with the external IP seen from the PC:
 
 ```powershell
 (Invoke-RestMethod https://api.ipify.org?format=json).ip
 ```
 
-Совпало → пробросы будут работать после замены. Не совпало → за провайдерским NAT
-пробросы бессмысленны, предупредить владельца до работ.
+Equal → port forwards will work after the swap. Different → the user sits behind the
+ISP's NAT, forwards are pointless; warn before starting the work.
 
-## Клон WAN MAC
+## WAN MAC clone
 
-Почти бесплатная страховка. На OpenWrt:
+Cheap insurance. On OpenWrt:
 
 ```sh
 uci set network.wan.macaddr='AA:BB:CC:DD:EE:FF'
 uci commit network && /etc/init.d/network reload
 ```
 
-Если провайдер MAC не привязывает — IP придёт и без клона, тогда оставить как есть
-(клонированный MAC от чужого вендора иногда мешает DHCP-серверу провайдера).
+If the ISP does not bind by MAC, the lease arrives anyway — then leave the hardware MAC
+alone, because a foreign cloned MAC sometimes confuses the provider's DHCP.

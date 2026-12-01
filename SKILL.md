@@ -1,71 +1,70 @@
 ---
 name: netcraze-openwrt-vpn
-description: Прошивает Netcraze NC-1012 (Keenetic KN-1012) в OpenWrt через TFTP-recovery, поднимает xray-core с VLESS+Reality+XHTTP и настраивает tproxy так, что Wi-Fi-клиенты идут в туннель, а провод — напрямую; российский трафик идёт мимо туннеля. Использовать при задачах «настроить роутер с ВПН», «только вайфай через VPN», «xray на OpenWrt», «разделить трафик по РФ/миру», «прошить NC-1012 / KN-1012».
-whenToUse: Нужно заменить прошивку на Netcraze Giga (NC-1012) или Keenetic Giga (KN-1012) на OpenWrt, поднять на роутере VLESS/Reality/XHTTP, сделать прозрачный прокси для части устройств, разделить маршрутизацию по гео и не сломать при этом домашнюю сеть.
+description: Flash a Netcraze NC-1012 (Keenetic KN-1012) router to OpenWrt over TFTP recovery and run xray-core with VLESS+Reality+XHTTP, proxying only the Wi-Fi clients while wired LAN goes direct and Russian traffic bypasses the tunnel. Use for home-router VPN setup, Wi-Fi-only transparent proxying, xray on OpenWrt, geo-based split routing, or flashing NC-1012/KN-1012.
+whenToUse: The user wants to replace stock firmware on a Netcraze Giga NC-1012 or Keenetic Giga KN-1012 with OpenWrt, run VLESS/Reality/XHTTP on a router, proxy only selected devices, split traffic by country, or fix a home network where a VPN router setup broke connectivity.
 ---
 
-# Netcraze NC-1012 → OpenWrt + xray (с разделением РФ/мир)
+# Netcraze NC-1012 → OpenWrt + xray (RU-direct split, Wi-Fi-only proxy)
 
-Полный путь: стоковая прошивка → OpenWrt → прозрачный прокси только для Wi-Fi,
-российское — напрямую, остальное — в VLESS+Reality+XHTTP.
+Full path: stock firmware → OpenWrt → transparent proxy for Wi-Fi only, Russian traffic
+direct, everything else through VLESS+Reality+XHTTP.
 
-Проверено на Netcraze Giga NC-1012, OpenWrt SNAPSHOT r38668 (mediatek/filogic),
-xray-core 26.11.9, сервер 3x-ui.
+Verified on Netcraze Giga NC-1012, OpenWrt SNAPSHOT r38668 (mediatek/filogic),
+xray-core 26.11.9, 3x-ui server.
 
-## Железные правила (нарушение = чужая сеть в дауне)
+## Hard rules (violating these takes someone's network down)
 
-1. **Не менять сетевые адаптеры на живой сети.** Любая смена IP на ПК рвёт интернет
-   человеку. Делать это можно только когда кабель уже ведёт в мёртвое устройство,
-   и сразу возвращать DHCP.
-2. **Не перезагружать роутер без разрешения.** «Проверить, что переживёт ребут» —
-   не повод. Спрашивать.
-3. **Перед каждым разрушающим шагом** говорить, что именно отвалится и на сколько.
-4. **Сначала снимок, потом изменения.** Снять конфиг старого роутера (WAN, Wi-Fi,
-   пробросы, резервации) до того, как его выключат.
-5. **Держать путь отката**: стоковый recovery-образ под рукой на всё время работ.
+1. **Never change the host's network adapters on a live link.** Any static-IP change
+   drops the user's internet. Only do it when the cable already leads to a dead device,
+   and restore DHCP immediately after.
+2. **Never reboot the router without permission.** "Let's verify a reboot survives" is
+   not a reason. Ask.
+3. **Announce every disruptive step** before taking it: what breaks, for how long.
+4. **Snapshot before changing.** Capture the old router's config before it is unplugged.
+5. **Keep a rollback path** — the stock recovery image — for the whole session.
 
-## Что за железо
+## Hardware
 
 | | |
 |---|---|
-| NC-1012 = Keenetic KN-1012 (Giga VI) | MT7981B, 512 МБ RAM, 256 МБ SPI-NAND |
-| Порты | синий = WAN (1G), три серых = lan1–lan3, оранжевый = 2.5G combo (lan4), SFP |
-| Прошивки | Netcraze и Keenetic взаимно несовместимы (подпись образа) |
-| OpenWrt | только snapshot, стабильного релиза нет |
+| NC-1012 = Keenetic KN-1012 (Giga VI) | MT7981B, 512 MiB RAM, 256 MiB SPI-NAND |
+| Ports | blue = WAN (1G), three grey = lan1–lan3, orange = 2.5G combo (lan4), SFP cage |
+| Firmware | Netcraze and Keenetic images are mutually incompatible (signed per brand) |
+| OpenWrt | snapshot only, no stable release for this device |
 
-**Оранжевый combo-порт с медью на snapshot не работает** (драйвер EN8811H грузится
-после инициализации PHY). Провайдера и ПК туда не втыкать.
+The **orange combo port does not work with copper on snapshot** (EN8811H firmware loads
+after the switch attaches the PHY). Never put the uplink or a PC there.
 
-## Этапы
+## Stages
 
-1. **Слепок со старого роутера** — `references/01-snapshot.md`
-2. **Прошивка через TFTP-recovery** — `references/02-flashing.md`
-   Главная ловушка: адрес `192.168.1.2` на ПК становится `Tentative`, пока линк не поднят,
-   и сокет по нему не биндится. TFTP слушать на `0.0.0.0`, отвечать он будет как `.2`.
-3. **База OpenWrt** (apk, LuCI, сеть, DHCP, Wi-Fi, пробросы) — `references/03-openwrt-base.md`
+1. **Snapshot the old router** — `references/01-snapshot.md`
+2. **Flash via TFTP recovery** — `references/02-flashing.md`
+   Main trap: `192.168.1.2` on the PC stays `Tentative` while the link is down, so the
+   socket cannot bind to it. Listen on `0.0.0.0`; replies still come from `.2`.
+3. **OpenWrt base** (apk, LuCI, network, DHCP, Wi-Fi, port forwards) — `references/03-openwrt-base.md`
 4. **xray + tproxy** — `references/04-xray-tproxy.md`
-5. **Сплит РФ/мир и DNS** — `references/05-routing-dns.md`
-6. **Диагностика** — `references/06-troubleshooting.md`
+5. **RU/world split and DNS** — `references/05-routing-dns.md`
+6. **Troubleshooting** — `references/06-troubleshooting.md`
 
-## Топ-7 грабель (все реально наступались)
+## Top pitfalls (all hit in practice)
 
-| Симптом | Причина | Решение |
+| Symptom | Cause | Fix |
 |---|---|---|
-| `illegal domain rule: geosite:ru ... EOF` | пакетный `geosite.dat` битый, кода RU нет | не использовать `geosite:ru`; брать `geosite:category-ru` из Loyalsoldier |
-| Всё уходит в туннель, включая российское | пакетный `geoip.dat` битый | заменить `geoip.dat` на Loyalsoldier/v2fly |
-| Сайты открываются по IP мгновенно, по имени 4–12 с | DNS через UDP-в-туннель (XUDP) | LAN-DNS оставить у провайдера, QUIC прирезать |
-| tproxy не срабатывает на `iifname lan1` | клиенты шлют на MAC роутера → видно `br-lan` | отдельный bridge/подсеть для Wi-Fi |
-| `no address range available for DHCP request via br-wifi` | нет `option dhcpv4 'server'` | добавить в секцию dhcp |
-| `tproxy` не принимается nft | нет модуля | `apk add kmod-nft-tproxy` |
-| tproxy «настроен, но не работает» | включён flow offloading | выключить оба вида |
+| `illegal domain rule: geosite:ru ... EOF` | shipped `geosite.dat` is truncated, no RU code | do not use `geosite:ru`; use `geosite:category-ru` |
+| Everything goes through the tunnel, RU included | shipped `geoip.dat` is broken | replace `geoip.dat` from Loyalsoldier/v2fly |
+| Sites open instantly by IP, hang for seconds by name | DNS over UDP inside the tunnel (XUDP) | keep LAN DNS on ISP resolvers, reject QUIC |
+| tproxy rules never match `iifname lan1` | clients send to the router MAC, so the kernel sees `br-lan` | give Wi-Fi its own bridge and subnet |
+| `no address range available for DHCP request via br-wifi` | section lacks `option dhcpv4 'server'` | add it |
+| `nft ... tproxy` rejected | kernel module missing | `apk add kmod-nft-tproxy` |
+| tproxy configured but traffic bypasses it | flow offloading enabled | disable both software and hardware offload |
 
-## Проверка результата
+## Verifying the result
 
 ```sh
-# решения маршрутизации видны в логе xray по тегу outbound
+# routing decisions are visible in the xray log by outbound tag
 logread | grep xray | grep -E 'tproxy-in|socks' | tail
-# ожидаем: российские IP -> direct, зарубежные -> proxy
+# expect: Russian IPs -> direct, foreign IPs -> proxy
 ```
 
-Клиентские проверки: `ifconfig.me` → IP сервера; `internetometer.yandex.ru` → домашний IP
-(он `.ru`, идёт напрямую — это правильное поведение, не баг).
+Client-side: `ifconfig.me` shows the server IP; `internetometer.yandex.ru` shows the home
+IP (it is a `.ru` domain routed direct — correct behaviour, not a bug).

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Минимальный TFTP-сервер (RFC 1350 + blksize/tsize) для recovery Netcraze NC-1012.
+"""Minimal TFTP server (RFC 1350 + blksize/tsize) for Netcraze NC-1012 recovery.
 
-Все пакеты отдаются с порта 69 (один сокет) — так работает и u-boot, и любые
-клиенты, и не ломается TID/NAT. Одновременные передачи не поддерживаются, но
-для прошивки это не нужно.
+Everything is served from port 69 on a single socket: that works with u-boot and with
+any client, and avoids TID/NAT problems. Concurrent transfers are not supported, which
+is fine for flashing.
 
     python tftpd.py serve <dir> [--port 69] [--only FILE] [--log FILE]
     python tftpd.py client <host> <port> <filename> <outfile>
@@ -49,7 +49,7 @@ def parse_request(data):
 
 
 def wait_ack(sock, client, expect_block, logpath, retries=6, timeout=2.0):
-    """Ждём ACK на блок expect_block; чужие пакеты игнорируем."""
+    """Wait for the ACK of expect_block, ignoring packets from other peers."""
     for _ in range(retries):
         try:
             pkt, addr = sock.recvfrom(2048)
@@ -59,7 +59,7 @@ def wait_ack(sock, client, expect_block, logpath, retries=6, timeout=2.0):
             continue
         op = struct.unpack("!H", pkt[:2])[0]
         if op == OP_ERROR:
-            raise IOError("клиент вернул ERROR: " + pkt[4:].decode("utf-8", "replace"))
+            raise IOError("client returned ERROR: " + pkt[4:].decode("utf-8", "replace"))
         if op == OP_ACK and struct.unpack("!H", pkt[2:4])[0] == (expect_block & 0xFFFF):
             return True
     return False
@@ -88,7 +88,7 @@ def serve_file(sock, client, filename, opts, root, logpath):
             if wait_ack(sock, client, 0, logpath, retries=1, timeout=2.0):
                 break
         else:
-            log("нет ACK на OACK — прерываю", logpath)
+            log("no ACK for OACK - aborting", logpath)
             return
 
     sent = 0
@@ -105,7 +105,7 @@ def serve_file(sock, client, filename, opts, root, logpath):
                     ok = True
                     break
             if not ok:
-                log(f"нет ACK на блок {block} — прерываю", logpath)
+                log(f"no ACK for block {block} - aborting", logpath)
                 return
             sent += len(chunk)
             if block % 500 == 0 or len(chunk) < blksize:
@@ -115,7 +115,7 @@ def serve_file(sock, client, filename, opts, root, logpath):
             if len(chunk) < blksize:
                 break
     dt = time.time() - t0
-    log(f"DONE {filename}: {sent} bytes за {dt:.1f}s ({sent / 1024 / max(dt, .01):.0f} KB/s)", logpath)
+    log(f"DONE {filename}: {sent} bytes in {dt:.1f}s ({sent / 1024 / max(dt, .01):.0f} KB/s)", logpath)
 
 
 def run_server(root, port, only, logpath, bind_addr="0.0.0.0"):
@@ -123,7 +123,7 @@ def run_server(root, port, only, logpath, bind_addr="0.0.0.0"):
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind((bind_addr, port))
     srv.settimeout(None)
-    log(f"TFTP слушает {bind_addr}:{port} | каталог: {root} | ожидается: {only or '*'}", logpath)
+    log(f"TFTP listening on {bind_addr}:{port} | root: {root} | expecting: {only or '*'}", logpath)
     while True:
         data, client = srv.recvfrom(2048)
         if len(data) < 4:
@@ -135,14 +135,14 @@ def run_server(root, port, only, logpath, bind_addr="0.0.0.0"):
         if not parsed:
             continue
         filename, _mode, opts = parsed
-        log(f"запрос от {client[0]}:{client[1]} -> {filename}", logpath)
+        log(f"request from {client[0]}:{client[1]} -> {filename}", logpath)
         if only and filename != only:
             srv.sendto(struct.pack("!HH", OP_ERROR, 1) + b"File not found\x00", client)
-            log(f"  отказ: ожидался {only}", logpath)
+            log(f"  refused: expected {only}", logpath)
             continue
         if not os.path.isfile(os.path.join(root, filename)):
             srv.sendto(struct.pack("!HH", OP_ERROR, 1) + b"File not found\x00", client)
-            log("  отказ: файла нет", logpath)
+            log("  refused: file not found", logpath)
             continue
         try:
             sock_timeout = srv.gettimeout()
@@ -150,7 +150,7 @@ def run_server(root, port, only, logpath, bind_addr="0.0.0.0"):
             serve_file(srv, client, filename, opts, root, logpath)
             srv.settimeout(sock_timeout)
         except Exception as e:  # noqa: BLE001
-            log(f"  ОШИБКА: {e}", logpath)
+            log(f"  ERROR: {e}", logpath)
 
 
 def run_client(host, port, filename, outfile):
@@ -165,7 +165,7 @@ def run_client(host, port, filename, outfile):
         while True:
             data, addr = s.recvfrom(70000)
             if block == 1 and not globals().get("_printed"):
-                print(f"client: отвечает {addr[0]}:{addr[1]}")
+                print(f"client: server replies from {addr[0]}:{addr[1]}")
                 globals()["_printed"] = True
             op = struct.unpack("!H", data[:2])[0]
             if op == OP_ERROR:
@@ -183,7 +183,7 @@ def run_client(host, port, filename, outfile):
                 if len(data) - 4 < blksize:
                     break
                 block += 1
-    print(f"client: получено {total} bytes -> {outfile}")
+    print(f"client: received {total} bytes -> {outfile}")
 
 
 if __name__ == "__main__":

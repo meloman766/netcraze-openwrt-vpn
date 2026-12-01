@@ -1,72 +1,72 @@
-# 6. Диагностика: симптом → причина → что делать
+# 6. Troubleshooting: symptom → cause → action
 
-## Сеть и прошивка
+## Network and flashing
 
-| Симптом | Причина | Действие |
+| Symptom | Cause | Action |
 |---|---|---|
-| Загрузчик не забирает образ, грузится сток | нет TFTP на `192.168.1.2`, другой бренд образа, файрвол | проверить правило UDP/69, имя файла `NC-1012_recovery.bin`, бренд |
-| TFTP «поднят», но bind падает `WinError 10049` | адрес `Tentative` при погашенном линке | слушать `0.0.0.0:69`, а не конкретный IP |
-| Передача идёт, но устройство не грузится | образ битый/чужой | сверить SHA256, взять `netcraze_*` |
-| После прошивки нет веб-интерфейса | LuCI не входит в snapshot | `apk add luci`, `uhttpd` в rc.d |
-| SSH не пускает по ключу | dropbear этой сборки ключи не принимает | работать по паролю; для автоматизации — `SSH_ASKPASS_REQUIRE=force` |
+| Bootloader ignores the image, stock firmware loads | no TFTP at `192.168.1.2`, wrong brand, firewall | check UDP/69 rule, file name `NC-1012_recovery.bin`, brand |
+| TFTP "runs" but bind fails `WinError 10049` | address is `Tentative` while the link is down | listen on `0.0.0.0:69`, not a specific IP |
+| Transfer happens, device does not boot | corrupt or foreign image | verify SHA256, use the `netcraze_*` file |
+| No web UI after flashing | LuCI is not in the snapshot | `apk add luci`, enable `uhttpd` |
+| SSH rejects the key | this dropbear build refuses key auth | use a password; for automation set `SSH_ASKPASS_REQUIRE=force` |
 
 ## OpenWrt
 
-| Симптом | Причина | Действие |
+| Symptom | Cause | Action |
 |---|---|---|
-| `opkg: not found` | snapshot перешёл на apk | `apk update`, `apk add ...` |
-| `no address range available for DHCP request via br-wifi` | нет `option dhcpv4 'server'` | добавить в секцию dhcp |
-| Проброс не работает | у `redirect` нет `dest` | `uci set firewall.@redirect[N].dest='lan'` |
-| Wi-Fi не вещает | радио/AP выключены в uci | `disabled='0'`, `wifi reload` |
+| `opkg: not found` | snapshot moved to apk | `apk update`, `apk add ...` |
+| `no address range available for DHCP request via br-wifi` | section lacks `option dhcpv4 'server'` | add it |
+| Port forward does nothing | `redirect` has no `dest` | `uci set firewall.@redirect[N].dest='lan'` |
+| Wi-Fi not broadcasting | radios/AP disabled in uci | `disabled='0'`, `wifi reload` |
 
 ## xray
 
-| Симптом | Причина | Действие |
+| Symptom | Cause | Action |
 |---|---|---|
-| `illegal domain rule: geosite:ru ... EOF` | битый/неполный `geosite.dat`, нет кода RU | использовать `geosite:category-ru` |
-| Конфиг ок, но всё идёт в proxy | `geoip.dat` не отдаёт совпадений | заменить файл, проверить по логам |
-| Сайты по IP летают, по имени висят | DNS по UDP через туннель | DNS — провайдера; QUIC прирезать |
-| `tproxy` не принимается nft | нет модуля | `apk add kmod-nft-tproxy` |
-| Правила есть, но трафик мимо | flow offloading включён | выключить оба вида в firewall defaults |
-| `iifname lan1` не матчится | трафик виден как `br-lan` | отдельный bridge/подсеть для Wi-Fi |
-| Всё работает и вдруг перестало после ребута | элемент `br-wifi` не добавлен в набор | hotplug-скрипт + ретрай в init |
+| `illegal domain rule: geosite:ru ... EOF` | broken/incomplete `geosite.dat`, no RU code | use `geosite:category-ru` |
+| Config validates but everything uses proxy | `geoip.dat` yields no matches | replace the file, verify via logs |
+| Fast by IP, hangs by name | DNS over UDP inside the tunnel | ISP DNS for LAN, reject QUIC |
+| `nft ... tproxy` rejected | kernel module missing | `apk add kmod-nft-tproxy` |
+| Rules exist, traffic bypasses them | flow offloading enabled | disable both offload kinds |
+| `iifname lan1` never matches | traffic appears as `br-lan` | separate bridge/subnet for Wi-Fi |
+| Worked, then stopped after a reboot | `br-wifi` missing from the set | hotplug script + retry in init |
 
-## Полезные команды
+## Useful commands
 
 ```sh
-# что видит xray
+# what xray sees
 logread | grep xray | tail -n 20
 
-# состояние сервисов
+# service state
 pgrep -f 'xray run' && echo xray ok
 nft list table inet xray_tproxy
 ip rule show | grep 100
 
-# WAN и адреса
+# uplink and addresses
 ubus call network.interface.wan status | grep -E '"up"|"address"'
 ip addr show br-lan; ip addr show br-wifi
 
 # Wi-Fi
 ubus call network.wireless status | grep -E '"ssid"|"up"'
 
-# аренды
+# leases
 grep 192.168.10 /tmp/dhcp.leases
 
-# валидация конфига
+# config validation
 xray run -test -c /etc/xray/config.json
 ```
 
-## Что проверить после перезагрузки
+## Post-reboot checklist
 
-1. WAN получил адрес (`ubus call network.interface.wan status`)
-2. xray процесс живой, в логе нет `Failed to start`
-3. `nft list set inet xray_tproxy wlan` содержит `br-wifi`
-4. Оба SSID подняты, клиенты получили аренды
-5. С Wi-Fi: `ifconfig.me` → IP сервера; с провода → домашний IP
+1. WAN received an address (`ubus call network.interface.wan status`)
+2. xray process alive, no `Failed to start` in the log
+3. `nft list set inet xray_tproxy wlan` contains `br-wifi`
+4. Both SSIDs up, clients hold leases
+5. From Wi-Fi: `ifconfig.me` shows the server IP; from wire: the home IP
 
-## Правила поведения при работах
+## Conduct rules during the work
 
-- Не менять сетевые настройки ПК владельца на живой сети.
-- Не перезагружать роутер без согласия.
-- Перед разрушающим шагом сообщить, что именно отвалится.
-- Всегда иметь под рукой стоковый recovery-образ и бэкап `sysupgrade -b`.
+- Do not change the owner's PC network settings on a live link.
+- Do not reboot the router without consent.
+- Announce what will break before any disruptive step.
+- Always keep the stock recovery image and a `sysupgrade -b` backup at hand.

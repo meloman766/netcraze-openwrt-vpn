@@ -1,6 +1,6 @@
 #!/bin/sh /etc/rc.common
-# Прозрачный прокси: policy routing + nft-правила + набор интерфейсов.
-# Запускается ПОСЛЕ сети и Wi-Fi. xray должен стартовать раньше (START=90).
+# Transparent proxy: policy routing + nftables rules + interface set.
+# Starts after networking and Wi-Fi. xray must start earlier (START=90).
 START=95
 STOP=05
 
@@ -8,23 +8,23 @@ start() {
 	ip rule add fwmark 0x1 lookup 100 2>/dev/null
 	ip route add local 0.0.0.0/0 dev lo table 100 2>/dev/null
 
-	# table inet ... { } через nft -f в этих сборках падает, поэтому пошагово
+	# "table inet ... { }" via nft -f fails on these builds, so create step by step
 	nft delete table inet xray_tproxy 2>/dev/null
 	nft add table inet xray_tproxy
 	nft add set inet xray_tproxy wlan '{ type ifname; }'
 	nft add chain inet xray_tproxy prerouting '{ type filter hook prerouting priority mangle; policy accept; }'
 
-	# локальные сети не проксируем
+	# never proxy RFC1918, loopback, multicast
 	nft add rule inet xray_tproxy prerouting iifname @wlan ip daddr \
 		'{ 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }' return
 
-	# QUIC режем: UDP через XHTTP нестабилен, пусть клиенты идут по TCP
+	# drop QUIC: UDP over XHTTP is unreliable, force clients onto TCP
 	nft add rule inet xray_tproxy prerouting iifname @wlan udp dport 443 reject with icmpx type port-unreachable
 
 	nft add rule inet xray_tproxy prerouting iifname @wlan meta l4proto tcp tproxy ip to :12345 meta mark set 0x1 accept
 	nft add rule inet xray_tproxy prerouting iifname @wlan meta l4proto udp tproxy ip to :12345 meta mark set 0x1 accept
 
-	# интерфейс может появиться позже — ждём до 40 секунд
+	# the interface may appear later: wait up to 40 seconds
 	i=0
 	while [ $i -lt 20 ]; do
 		if [ -e /sys/class/net/br-wifi ]; then

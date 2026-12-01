@@ -1,35 +1,37 @@
-# 2. Прошивка NC-1012 в OpenWrt через TFTP-recovery
+# 2. Flashing NC-1012 to OpenWrt via TFTP recovery
 
-Вендорский загрузчик остаётся на месте — это и есть путь отката. OpenWrt его не трогает.
+The vendor bootloader stays in place — that is the rollback path. OpenWrt never
+overwrites it.
 
-## Образ
+## Image
 
-Стабильных релизов под эту модель нет, только snapshot:
+No stable releases exist for this board, snapshot only:
 
 ```sh
-# список образов
+# list images
 curl -s https://downloads.openwrt.org/snapshots/targets/mediatek/filogic/profiles.json \
   | jq -r '.profiles["netcraze_nc-1012"].images[].name'
 ```
 
-Нужен `openwrt-mediatek-filogic-netcraze_nc-1012-squashfs-factory.bin`.
-Обязательно сверить с `sha256sums` рядом. Переименовать в `NC-1012_recovery.bin`.
+Take `openwrt-mediatek-filogic-netcraze_nc-1012-squashfs-factory.bin` and verify it
+against the `sha256sums` file next to it. Rename to `NC-1012_recovery.bin`.
 
-**Бренд важен.** Загрузчик принимает только образы своей марки: Keenetic-образ
-на Netcraze не встанет и наоборот. Для NC-1012 — файл с `netcraze_nc-1012`.
+**Brand matters.** The bootloader only accepts images signed for its own brand: a
+Keenetic image will not install on a Netcraze device and vice versa. For NC-1012 use the
+`netcraze_nc-1012` file.
 
-## Ключевое требование
+## Key requirement
 
-Загрузчик не поднимает DHCP и ничего не ищет: он жёстко стучится по TFTP на
-**192.168.1.2**. Нет сервера на этом адресе — устройство просто грузит стоковую
-прошивку, и никакой прошивки не произойдёт.
+The bootloader starts no DHCP and searches for nothing: it hardcodes a TFTP request to
+**192.168.1.2**. No server on that address means the device simply boots stock firmware
+and no flashing happens.
 
-## Ловушки Windows (обе стоили по падению сети владельцу)
+## Windows traps (both cost the owner an outage)
 
-1. **Windows не умеет DHCP + второй IP.** И `New-NetIPAddress`, и `netsh add address`
-   переводят интерфейс в статику и выбрасывают шлюз. Никакого «добавлю адрес рядом,
-   ничего не сломается» не существует. Менять IP только когда кабель ведёт в мёртвое
-   устройство, и сразу возвращать DHCP:
+1. **Windows cannot have DHCP plus a second IP.** Both `New-NetIPAddress` and
+   `netsh add address` flip the interface to static and drop the gateway. There is no
+   "just add an address next to it, nothing breaks". Change the IP only when the cable
+   already leads to a dead device, and restore DHCP right away:
 
    ```bat
    netsh interface ipv4 delete address name="Ethernet" address=192.168.1.2
@@ -37,33 +39,34 @@ curl -s https://downloads.openwrt.org/snapshots/targets/mediatek/filogic/profile
    ipconfig /renew "Ethernet"
    ```
 
-2. **Адрес в состоянии `Tentative`, пока не поднят линк.** `bind(('192.168.1.2', 69))`
-   падает с `WinError 10049`. Решение: слушать `0.0.0.0:69` — сервер ответит с `.2`,
-   как только линк появится и адрес станет `Preferred`. Отключать DAD бесполезно.
+2. **The address stays `Tentative` until the link comes up.** `bind(('192.168.1.2', 69))`
+   fails with `WinError 10049`. Fix: listen on `0.0.0.0:69`; the server answers as `.2`
+   as soon as the link is up and the address becomes `Preferred`. Disabling DAD does not
+   help while media is disconnected.
 
-Дополнительно: правило файрвола на UDP/69 для python, иначе первый же запрос
-загрузчика молча сгинет.
+Also add an inbound firewall rule for UDP/69 for the Python process, otherwise the very
+first bootloader request is silently dropped.
 
-## Порядок
+## Procedure
 
-1. ПК → серый LAN, кабель провайдера → синий WAN, питание выключено.
-2. На ПК: адрес `192.168.1.2/24` **без шлюза**, поднять TFTP с `--bind 0.0.0.0`
-   и `--only NC-1012_recovery.bin`.
-3. Зажать Reset, включить питание, держать ~10 сек, отпустить.
-4. В логе TFTP — передача ~14.68 МБ (секунды, если сервер локальный).
-5. Ждать 2–3 минуты. OpenWrt поднимется на `192.168.1.1`.
+1. PC → grey LAN port, ISP cable → blue WAN port, power off.
+2. On the PC: address `192.168.1.2/24` **without a gateway**, start TFTP with
+   `--bind 0.0.0.0` and `--only NC-1012_recovery.bin`.
+3. Hold Reset, apply power, keep holding ~10 s, release.
+4. The TFTP log shows a ~14.68 MB transfer (seconds over LAN).
+5. Wait 2–3 minutes. OpenWrt comes up on `192.168.1.1`.
 
-Готовый TFTP-сервер и скрипты: `assets/tftpd.py`, `assets/1_TFTP.bat`.
+Ready-made server and scripts: `assets/tftpd.py`, `assets/1_TFTP.bat`.
 
-## Сразу после загрузки
+## Right after boot
 
-- Веб-интерфейса **нет** (в snapshot LuCI не предустановлен), доступен только SSH:
-  `ssh root@192.168.1.1`, пароль пустой.
-- Первым делом задать пароль: `printf 'pass\npass\n' | passwd root`.
-- Проверить WAN: `ubus call network.interface.wan status`.
+- There is **no web UI** (LuCI is not preinstalled in snapshot). SSH only:
+  `ssh root@192.168.1.1`, empty password.
+- Set a password first: `printf 'pass\npass\n' | passwd root`.
+- Check the uplink: `ubus call network.interface.wan status`.
 
-## Откат на сток
+## Reverting to stock
 
-`NC-1012-Recovery.zip` с сайта вендора → `.bin` → в TFTP-корень под именем
-`NC-1012_recovery.bin` → та же процедура с Reset. Загрузчик цел, пока его не
-переписывать.
+`NC-1012-Recovery.zip` from the vendor site → `.bin` → drop into the TFTP root as
+`NC-1012_recovery.bin` → same Reset procedure. The bootloader is intact as long as it is
+not rewritten.

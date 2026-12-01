@@ -1,9 +1,9 @@
 #!/bin/sh
-# Возвращает br-wifi в набор tproxy, если интерфейс пересоздали
-# (wifi reload, смена настроек сети) — иначе после такой операции
-# Wi-Fi-клиенты молча начинают ходить напрямую.
+# Re-adds br-wifi to the tproxy set when the interface is recreated
+# (wifi reload, network reconfiguration). Without this, Wi-Fi clients
+# silently start going out directly instead of through the tunnel.
 [ "$ACTION" = "ifup" ] || exit 0
 [ -e /sys/class/net/br-wifi ] || exit 0
 nft list set inet xray_tproxy wlan 2>/dev/null | grep -q 'br-wifi' && exit 0
 nft add element inet xray_tproxy wlan '{ br-wifi }' 2>/dev/null
-logger -t tproxy "br-wifi возвращён в набор tproxy"
+logger -t tproxy "br-wifi re-added to the tproxy set"
