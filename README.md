@@ -1,5 +1,7 @@
 # netcraze-openwrt-vpn
 
+**🇬🇧 English** · 🇷🇺 [Русская версия](README.ru.md)
+
 An agent skill (Claude Code / DeepSeek Harness / any Agent-Skills-compatible host) for
 **flashing a Netcraze NC-1012 (Keenetic KN-1012) to OpenWrt and running
 VLESS+Reality+XHTTP so that only Wi-Fi clients are proxied, wired LAN stays direct, and
