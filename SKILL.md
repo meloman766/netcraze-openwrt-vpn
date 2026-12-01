@@ -58,6 +58,12 @@ after the switch attaches the PHY). Never put the uplink or a PC there.
 | `nft ... tproxy` rejected | kernel module missing | `apk add kmod-nft-tproxy` |
 | tproxy configured but traffic bypasses it | flow offloading enabled | disable both software and hardware offload |
 
+## Error messages
+
+Exact log strings, their cause and the fix — `ERRORS.md`. Search it by the error text:
+`geosite:ru ... EOF`, `no address range available for DHCP request`, `WinError 10049`,
+`Could not process rule ... tproxy`.
+
 ## Verifying the result
 
 ```sh

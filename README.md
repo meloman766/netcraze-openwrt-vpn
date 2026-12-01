@@ -18,6 +18,7 @@ references/03-openwrt-base.md apk, LuCI, network, DHCP, Wi-Fi, port forwards
 references/04-xray-tproxy.md  xray config, nftables, policy routing, autostart
 references/05-routing-dns.md  RU/world split, geodata, why DNS must not go through the tunnel
 references/06-troubleshooting.md  symptom → cause → action
+ERRORS.md                     exact error strings → cause → fix (search by the message)
 assets/                       working configs and scripts
 ```
 
